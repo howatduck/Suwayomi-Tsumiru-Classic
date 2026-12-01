@@ -55,6 +55,8 @@ do_abi() {
   mkdir -p "$(dirname "$located")/poc"
   cp "$PATCHES/App.smali" "$(dirname "$located")/poc/App.smali"
 
+  echo "--- application tag BEFORE edit ---"
+  grep -n '<application' "$decdir/AndroidManifest.xml" | head -2
   MANIFEST="$decdir/AndroidManifest.xml" python3 - <<'PYEOF'
 import os, re
 p = os.environ["MANIFEST"]
@@ -64,6 +66,8 @@ assert n == 1, "application name replace failed"
 open(p, "w", encoding="utf-8").write(s2)
 print("manifest application -> poc.App")
 PYEOF
+  echo "--- application tag AFTER edit ---"
+  grep -n '<application' "$decdir/AndroidManifest.xml" | head -2
 
   java -jar "$APKTOOL_JAR" b "$decdir" -o "$decapk"
   python3 "$ROOT/classic/transplant.py" "$src" "$decapk" "$WORK/raw-$tag.apk" "$mode"
