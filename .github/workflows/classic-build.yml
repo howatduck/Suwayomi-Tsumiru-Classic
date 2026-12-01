@@ -1,0 +1,108 @@
+# Classic build for Android 6.0 (API 23).
+#
+# Builds the three Classic APKs (arm64-v8a, armeabi-v7a, universal)
+# from the classic branch: flutter build, then the binary post-patch
+# stack in classic/ (smali fallback, libpocshim injection, engine
+# LIBC_N patch), signed with the Classic key from secrets.
+#
+# Triggers:
+#   - workflow_dispatch: build + upload workflow artifacts only.
+#   - push of a v* tag: additionally attach the APKs to that tag's
+#     GitHub release (created as a draft if it does not exist yet;
+#     publishing and release notes stay manual).
+name: Classic build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Install patchelf and apktool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf
+          curl -sL -o "$RUNNER_TEMP/apktool.jar" \
+            https://github.com/iBotPeaches/Apktool/releases/download/v3.0.1/apktool_3.0.1.jar
+          java -jar "$RUNNER_TEMP/apktool.jar" --version
+
+      - name: Restore Classic signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.CLASSIC_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.CLASSIC_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.CLASSIC_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CLASSIC_KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$GITHUB_WORKSPACE/poc-release.keystore"
+          {
+            echo "storePassword=$STORE_PASS"
+            echo "keyPassword=$KEY_PASS"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "storeFile=../../poc-release.keystore"
+          } > android/key.properties
+
+      - name: Flutter build
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          dart run build_runner build --delete-conflicting-outputs
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
+
+      - name: Classic post-patch + sign + verify
+        env:
+          APKTOOL_JAR: ${{ runner.temp }}/apktool.jar
+          STORE_PASS: ${{ secrets.CLASSIC_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.CLASSIC_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CLASSIC_KEY_ALIAS }}
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//' | cut -d'+' -f1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          APKTOOL_JAR="$APKTOOL_JAR" BT="$BT" \
+          KS="$GITHUB_WORKSPACE/poc-release.keystore" \
+          STORE_PASS="$STORE_PASS" KEY_PASS="$KEY_PASS" KEY_ALIAS="$KEY_ALIAS" \
+          VERSION="$VERSION" \
+          bash classic/post_patch.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tsumiru-classic-${{ env.VERSION }}
+          path: |
+            dist-classic/*.apk
+            classic-work/orig/*.orig
+
+      - name: Attach to release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist-classic/*.apk --clobber
+          else
+            gh release create "$TAG" --draft --title "$TAG" \
+              --notes "Classic build for Android 6.0 (API 23). Release notes pending." \
+              dist-classic/*.apk
+          fi
