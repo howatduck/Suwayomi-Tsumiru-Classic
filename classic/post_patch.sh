@@ -61,7 +61,7 @@ do_abi() {
 import os, re
 p = os.environ["MANIFEST"]
 s = open(p, encoding="utf-8").read()
-s2, n = re.subn(r'(<application[^>]*android:name=")[^"]*"', r"\1poc.App\"", s, count=1)
+s2, n = re.subn(r'(<application[^>]*android:name=")[^"]*"', r'\1poc.App"', s, count=1)
 assert n == 1, "application name replace failed"
 open(p, "w", encoding="utf-8").write(s2)
 print("manifest application -> poc.App")
