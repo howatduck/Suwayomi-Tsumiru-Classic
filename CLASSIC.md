@@ -128,7 +128,7 @@ dropped.
 
 ## Status
 
-- v1.6.5 + Classic patches (see Releases, tag `v1.6.5-classic.1`):
+- v1.6.5 + Classic patches (see Releases, tag `v1.6.5`):
   same patch stack as below, re-applied onto upstream v1.6.5
   (Flutter 3.47.9). The upstream `LocalizationPlugin` smali target and
   the four `LIBC_N` engine symbols are unchanged from v1.6.4, so the
