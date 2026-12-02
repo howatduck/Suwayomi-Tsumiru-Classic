@@ -3,7 +3,7 @@ description: A manga reader client for Suwayomi Server.
 
 publish_to: "none"
 # Build number continues from 0.6.4+28 so Android upgrades stay monotonic.
-version: 1.6.5+5006
+version: 1.6.6+5007
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
@@ -100,7 +100,6 @@ dev_dependencies:
   flutter_riverpod: ^3.5.0
   flutter_test:
     sdk: flutter
-  # 4.0.2+ needs analyzer 14, which graphql_codegen's gql_code_builder (<14) blocks.
   freezed: ^4.0.1
   go_router_builder: ^4.0.0
   graphql_codegen: ^3.0.0

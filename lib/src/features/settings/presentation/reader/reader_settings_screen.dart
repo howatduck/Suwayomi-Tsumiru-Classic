@@ -16,7 +16,6 @@ import '../../../../constants/db_keys.dart';
 import '../../../../constants/enum.dart';
 import '../../../../utils/extensions/custom_extensions.dart';
 import '../../../../utils/platform/platform_runtime.dart';
-import '../../../../utils/texture_limit.dart';
 import '../../../../widgets/compact_switch.dart';
 import '../../../../widgets/desktop/desktop_page_frame.dart';
 import '../../../../widgets/desktop/desktop_top_bar.dart';
@@ -36,6 +35,7 @@ import 'widgets/reader_mode_tile/reader_mode_tile.dart';
 import 'widgets/reader_mouse_scroll_speed_slider/reader_mouse_scroll_speed_slider.dart';
 import 'widgets/reader_navigation_layout_tile/reader_navigation_layout_tile.dart';
 import 'widgets/reader_padding_slider/reader_padding_slider.dart';
+import 'widgets/reader_page_gap_slider/reader_page_gap_slider.dart';
 import 'widgets/reader_paged_prefs/reader_paged_prefs.dart';
 import 'widgets/reader_pinch_to_zoom/reader_pinch_to_zoom.dart';
 import 'widgets/reader_swipe_toggle_tile/reader_swipe_chapter_toggle_tile.dart';
@@ -566,6 +566,13 @@ class ReaderSettingsScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if ((enumOf(readerModeKeyProvider) ??
+                            ReaderMode.singleHorizontalRTL) ==
+                        ReaderMode.continuousVertical)
+                      const SettingsHighlightTarget(
+                        id: 'pageGap',
+                        child: ReaderPageGapSlider(),
+                      ),
                     // Original-size pages never widen, so a width cap has no effect.
                     SettingsHighlightTarget(
                       id: 'longStripWidthLimit',
@@ -594,10 +601,12 @@ class ReaderSettingsScreen extends ConsumerWidget {
                             .update(v.clamp(200, 2000)),
                       ),
                     ),
-                    if (ref.watch(textureLimitProvider).value != null)
+                    if (!kIsWeb)
                       _BoolTile(
                         title: context.l10n.splitTallImages,
-                        value: ref.watch(splitTallImagesProvider).ifNull(true),
+                        value: ref
+                            .watch(splitTallImagesProvider)
+                            .ifNull(splitTallImagesDefault),
                         onChanged: ref
                             .read(splitTallImagesProvider.notifier)
                             .update,
