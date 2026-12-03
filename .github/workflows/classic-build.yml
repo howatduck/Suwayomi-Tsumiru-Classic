@@ -93,6 +93,17 @@ jobs:
             dist-classic/*.apk
             classic-work/orig/*.orig
 
+      # Even when the post-patch guards stop the build (e.g. a new
+      # Flutter version renamed the LocalizationPlugin class), keep the
+      # captured unpatched smali so the patch can be re-derived.
+      - name: Upload captured orig smali (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: classic-orig-smali
+          path: classic-work/orig/*.orig
+          if-no-files-found: ignore
+
       - name: Attach to release (tag pushes only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
