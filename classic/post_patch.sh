@@ -41,17 +41,21 @@ do_abi() {
   echo "getLocales smali: $located"
   mkdir -p "$WORK/orig"
   cp "$located" "$WORK/orig/$(basename "$located").orig"
-  # Guard: if a reference original is committed, the fresh decode must
-  # match it byte for byte, otherwise the drop-in patch is unsafe.
-  if [ -f "$PATCHES/k10.smali.orig" ]; then
-    cmp "$located" "$PATCHES/k10.smali.orig" \
-      && echo "orig smali matches committed reference" \
-      || { echo "::error::unpatched smali differs from classic/patches/k10.smali.orig — re-derive the patch"; exit 1; }
+  # Guard: the fresh decode must match the committed reference original
+  # byte for byte, otherwise the drop-in patch is unsafe.
+  cmp "$located" "$PATCHES/localization_plugin.smali.orig" \
+    && echo "orig smali matches committed reference" \
+    || { echo "::error::unpatched smali differs from classic/patches/localization_plugin.smali.orig — re-derive the patch"; exit 1; }
+  # The patched file must declare the same class as the located file
+  # (the obfuscated name changes between Flutter versions: k10 in
+  # 3.47.9, o10 in 3.50.1).
+  local located_class patched_class
+  located_class="$(head -1 "$located")"
+  patched_class="$(head -1 "$PATCHES/localization_plugin.patched.smali")"
+  if [ "$located_class" != "$patched_class" ]; then
+    echo "::error::patched smali declares '$patched_class' but the located class is '$located_class'"; exit 1
   fi
-  if [ "$(basename "$located")" != "k10.smali" ]; then
-    echo "::error::getLocales class is $(basename "$located"), not k10.smali — the committed patch does not apply"; exit 1
-  fi
-  cp "$PATCHES/k10.smali" "$located"
+  cp "$PATCHES/localization_plugin.patched.smali" "$located"
   mkdir -p "$(dirname "$located")/poc"
   cp "$PATCHES/App.smali" "$(dirname "$located")/poc/App.smali"
 

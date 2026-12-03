@@ -134,7 +134,13 @@ dropped.
   (classic-build.yml); the post-patch guards verify that the
   `LocalizationPlugin` smali target still matches the committed
   reference byte for byte and that the engine still references
-  exactly the four known `LIBC_N` symbols.
+  exactly the four known `LIBC_N` symbols. Flutter 3.50.1 renamed
+  the `LocalizationPlugin` class (k10 -> o10) and its referenced
+  obfuscated types; the patched smali was re-derived by a name
+  mapping verified to reproduce the new original byte for byte,
+  and the engine symbol set is unchanged. The patch files are now
+  named `localization_plugin.*` since the class name is not stable
+  across Flutter versions.
 - v1.6.5 + Classic patches (see Releases, tag `v1.6.5`):
   same patch stack as below, re-applied onto upstream v1.6.5
   (Flutter 3.47.9). The upstream `LocalizationPlugin` smali target and

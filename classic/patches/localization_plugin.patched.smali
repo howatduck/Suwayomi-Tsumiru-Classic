@@ -1,16 +1,16 @@
-.class public final Lk10;
+.class public final Lo10;
 .super Ljava/lang/Object;
-.source "r8-map-id-1eedabb42f04b10f5d0bf9dd29619be1026b087d31c6b231657ac0a237a99b2c"
+.source "r8-map-id-623d53e5f8b7933f39348db1bee4b4cc13eda6d23778099efabf5e3dcda5126f"
 
 
 # instance fields
-.field public final a:Lfc0;
+.field public final a:Lmc0;
 
 .field public final b:Landroid/content/Context;
 
 
 # direct methods
-.method public constructor <init>(Landroid/content/Context;Lfc0;)V
+.method public constructor <init>(Landroid/content/Context;Lmc0;)V
     .locals 2
 
     .line 1
@@ -32,15 +32,15 @@
     .line 9
     .line 10
     .line 11
-    iput-object p1, p0, Lk10;->b:Landroid/content/Context;
+    iput-object p1, p0, Lo10;->b:Landroid/content/Context;
 
     .line 12
     .line 13
-    iput-object p2, p0, Lk10;->a:Lfc0;
+    iput-object p2, p0, Lo10;->a:Lmc0;
 
     .line 14
     .line 15
-    iput-object v0, p2, Lfc0;->h:Ljava/lang/Object;
+    iput-object v0, p2, Lmc0;->g:Ljava/lang/Object;
 
     .line 16
     .line 17
@@ -213,7 +213,16 @@
 .method public final b(Ljava/util/ArrayList;)Ljava/util/Locale;
     .locals 8
 
+    sget v0, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v1, 0x18
+
+    if-ge v0, v1, :cond_0
+
+    goto/16 :goto_2
+
     .line 1
+    :cond_0
     invoke-virtual {p1}, Ljava/util/ArrayList;->isEmpty()Z
 
     .line 2
@@ -222,7 +231,7 @@
     move-result v0
 
     .line 5
-    if-eqz v0, :cond_0
+    if-eqz v0, :cond_1
 
     .line 6
     .line 7
@@ -232,7 +241,7 @@
     return-object p0
 
     .line 9
-    :cond_0
+    :cond_1
     sget v0, Landroid/os/Build$VERSION;->SDK_INT:I
 
     .line 10
@@ -241,14 +250,14 @@
 
     .line 12
     .line 13
-    iget-object p0, p0, Lk10;->b:Landroid/content/Context;
+    iget-object p0, p0, Lo10;->b:Landroid/content/Context;
 
     .line 14
     .line 15
     const/4 v2, 0x0
 
     .line 16
-    if-lt v0, v1, :cond_4
+    if-lt v0, v1, :cond_5
 
     .line 17
     .line 18
@@ -297,7 +306,7 @@
 
     .line 40
     :goto_0
-    if-ge v3, v1, :cond_3
+    if-ge v3, v1, :cond_4
 
     .line 41
     .line 42
@@ -337,7 +346,7 @@
 
     .line 59
     .line 60
-    if-nez v6, :cond_1
+    if-nez v6, :cond_2
 
     .line 61
     .line 62
@@ -381,7 +390,7 @@
     move-result-object v5
 
     .line 84
-    :cond_1
+    :cond_2
     invoke-virtual {v4}, Ljava/util/Locale;->getCountry()Ljava/lang/String;
 
     .line 85
@@ -398,7 +407,7 @@
     move-result v6
 
     .line 92
-    if-nez v6, :cond_2
+    if-nez v6, :cond_3
 
     .line 93
     .line 94
@@ -442,8 +451,8 @@
     move-result-object v5
 
     .line 116
-    :cond_2
-    invoke-static {v5}, Lln;->a(Ljava/lang/String;)Ljava/util/Locale$LanguageRange;
+    :cond_3
+    invoke-static {v5}, Ljn;->a(Ljava/lang/String;)Ljava/util/Locale$LanguageRange;
 
     .line 117
     .line 118
@@ -456,7 +465,7 @@
     .line 121
     .line 122
     .line 123
-    invoke-static {}, Lln;->c()V
+    invoke-static {}, Ljn;->c()V
 
     .line 124
     .line 125
@@ -469,7 +478,7 @@
     move-result-object v5
 
     .line 130
-    invoke-static {v5}, Lln;->a(Ljava/lang/String;)Ljava/util/Locale$LanguageRange;
+    invoke-static {v5}, Ljn;->a(Ljava/lang/String;)Ljava/util/Locale$LanguageRange;
 
     .line 131
     .line 132
@@ -482,7 +491,7 @@
     .line 135
     .line 136
     .line 137
-    invoke-static {}, Lln;->c()V
+    invoke-static {}, Ljn;->c()V
 
     .line 138
     .line 139
@@ -548,7 +557,7 @@
 
     .line 172
     .line 173
-    :cond_3
+    :cond_4
     invoke-static {v0, p1}, Ljava/util/Locale;->lookup(Ljava/util/List;Ljava/util/Collection;)Ljava/util/Locale;
 
     .line 174
@@ -557,14 +566,14 @@
     move-result-object p0
 
     .line 177
-    if-eqz p0, :cond_b
+    if-eqz p0, :cond_c
 
     .line 178
     .line 179
     return-object p0
 
     .line 180
-    :cond_4
+    :cond_5
     invoke-virtual {p0}, Landroid/content/Context;->getResources()Landroid/content/res/Resources;
 
     .line 181
@@ -601,7 +610,7 @@
     move-result v1
 
     .line 197
-    if-ge v0, v1, :cond_b
+    if-ge v0, v1, :cond_c
 
     .line 198
     .line 199
@@ -624,8 +633,8 @@
     move v4, v2
 
     .line 208
-    :cond_5
-    if-ge v4, v3, :cond_6
+    :cond_6
+    if-ge v4, v3, :cond_7
 
     .line 209
     .line 210
@@ -653,14 +662,14 @@
     move-result v6
 
     .line 222
-    if-eqz v6, :cond_5
+    if-eqz v6, :cond_6
 
     .line 223
     .line 224
     return-object v5
 
     .line 225
-    :cond_6
+    :cond_7
     invoke-virtual {p1}, Ljava/util/ArrayList;->size()I
 
     .line 226
@@ -672,8 +681,8 @@
     move v4, v2
 
     .line 230
-    :cond_7
-    if-ge v4, v3, :cond_8
+    :cond_8
+    if-ge v4, v3, :cond_9
 
     .line 231
     .line 232
@@ -717,14 +726,14 @@
     move-result v6
 
     .line 252
-    if-eqz v6, :cond_7
+    if-eqz v6, :cond_8
 
     .line 253
     .line 254
     return-object v5
 
     .line 255
-    :cond_8
+    :cond_9
     invoke-virtual {p1}, Ljava/util/ArrayList;->size()I
 
     .line 256
@@ -736,8 +745,8 @@
     move v4, v2
 
     .line 260
-    :cond_9
-    if-ge v4, v3, :cond_a
+    :cond_a
+    if-ge v4, v3, :cond_b
 
     .line 261
     .line 262
@@ -781,14 +790,14 @@
     move-result v6
 
     .line 282
-    if-eqz v6, :cond_9
+    if-eqz v6, :cond_a
 
     .line 283
     .line 284
     return-object v5
 
     .line 285
-    :cond_a
+    :cond_b
     add-int/lit8 v0, v0, 0x1
 
     .line 286
@@ -796,7 +805,7 @@
     goto :goto_1
 
     .line 288
-    :cond_b
+    :cond_c
     invoke-virtual {p1, v2}, Ljava/util/ArrayList;->get(I)Ljava/lang/Object;
 
     .line 289
@@ -810,6 +819,99 @@
     .line 293
     .line 294
     return-object p0
+
+    :goto_2
+    invoke-virtual {p1}, Ljava/util/ArrayList;->isEmpty()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_d
+
+    const/4 v0, 0x0
+
+    return-object v0
+
+    :cond_d
+    iget-object v0, p0, Lo10;->b:Landroid/content/Context;
+
+    invoke-virtual {v0}, Landroid/content/Context;->getResources()Landroid/content/res/Resources;
+
+    move-result-object v0
+
+    invoke-virtual {v0}, Landroid/content/res/Resources;->getConfiguration()Landroid/content/res/Configuration;
+
+    move-result-object v0
+
+    iget-object v1, v0, Landroid/content/res/Configuration;->locale:Ljava/util/Locale;
+
+    const/4 v2, 0x0
+
+    invoke-virtual {p1}, Ljava/util/ArrayList;->size()I
+
+    move-result v3
+
+    :goto_3
+    if-ge v2, v3, :cond_f
+
+    invoke-virtual {p1, v2}, Ljava/util/ArrayList;->get(I)Ljava/lang/Object;
+
+    move-result-object v4
+
+    check-cast v4, Ljava/util/Locale;
+
+    invoke-virtual {v4, v1}, Ljava/util/Locale;->equals(Ljava/lang/Object;)Z
+
+    move-result v5
+
+    if-nez v5, :cond_e
+
+    add-int/lit8 v2, v2, 0x1
+
+    goto :goto_3
+
+    :cond_e
+    return-object v4
+
+    :cond_f
+    const/4 v2, 0x0
+
+    :goto_4
+    if-ge v2, v3, :cond_10
+
+    invoke-virtual {p1, v2}, Ljava/util/ArrayList;->get(I)Ljava/lang/Object;
+
+    move-result-object v4
+
+    check-cast v4, Ljava/util/Locale;
+
+    invoke-virtual {v4}, Ljava/util/Locale;->getLanguage()Ljava/lang/String;
+
+    move-result-object v5
+
+    invoke-virtual {v1}, Ljava/util/Locale;->getLanguage()Ljava/lang/String;
+
+    move-result-object v6
+
+    invoke-virtual {v5, v6}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v5
+
+    if-nez v5, :cond_e
+
+    add-int/lit8 v2, v2, 0x1
+
+    goto :goto_4
+
+    :cond_10
+    const/4 v2, 0x0
+
+    invoke-virtual {p1, v2}, Ljava/util/ArrayList;->get(I)Ljava/lang/Object;
+
+    move-result-object v4
+
+    check-cast v4, Ljava/util/Locale;
+
+    return-object v4
 .end method
 
 .method public final c(Landroid/content/res/Configuration;)V
@@ -818,61 +920,47 @@
     .line 1
     new-instance v0, Ljava/util/ArrayList;
 
-    .line 2
-    .line 3
     invoke-direct {v0}, Ljava/util/ArrayList;-><init>()V
 
-    .line 4
-    .line 5
-    .line 6
+    sget v1, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v2, 0x18
+
+    if-lt v1, v2, :cond_0
+
     invoke-virtual {p1}, Landroid/content/res/Configuration;->getLocales()Landroid/os/LocaleList;
 
-    .line 7
-    .line 8
-    .line 9
     move-result-object p1
 
-    .line 10
     invoke-virtual {p1}, Landroid/os/LocaleList;->size()I
 
-    .line 11
-    .line 12
-    .line 13
     move-result v1
 
-    .line 14
     const/4 v2, 0x0
 
-    .line 15
     move v3, v2
 
-    .line 16
     :goto_0
-    if-ge v3, v1, :cond_0
+    if-ge v3, v1, :cond_1
 
-    .line 17
-    .line 18
     invoke-virtual {p1, v3}, Landroid/os/LocaleList;->get(I)Ljava/util/Locale;
 
-    .line 19
-    .line 20
-    .line 21
     move-result-object v4
 
-    .line 22
     invoke-virtual {v0, v4}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
 
-    .line 23
-    .line 24
-    .line 25
     add-int/lit8 v3, v3, 0x1
 
-    .line 26
-    .line 27
     goto :goto_0
 
-    .line 28
     :cond_0
+    iget-object v1, p1, Landroid/content/res/Configuration;->locale:Ljava/util/Locale;
+
+    invoke-virtual {v0, v1}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
+
+    :cond_1
+    const/4 v2, 0x0
+
     new-instance p1, Ljava/util/ArrayList;
 
     .line 29
@@ -891,7 +979,7 @@
 
     .line 37
     :goto_1
-    if-ge v2, v1, :cond_1
+    if-ge v2, v1, :cond_2
 
     .line 38
     .line 39
@@ -981,16 +1069,16 @@
     goto :goto_1
 
     .line 85
-    :cond_1
-    iget-object p0, p0, Lk10;->a:Lfc0;
+    :cond_2
+    iget-object p0, p0, Lo10;->a:Lmc0;
 
     .line 86
     .line 87
-    iget-object p0, p0, Lfc0;->g:Ljava/lang/Object;
+    iget-object p0, p0, Lmc0;->f:Ljava/lang/Object;
 
     .line 88
     .line 89
-    check-cast p0, Lc40;
+    check-cast p0, Lh40;
 
     .line 90
     .line 91
@@ -1001,7 +1089,7 @@
     const/4 v1, 0x0
 
     .line 94
-    invoke-virtual {p0, v0, p1, v1}, Lc40;->a(Ljava/lang/String;Ljava/lang/Object;Lb40;)V
+    invoke-virtual {p0, v0, p1, v1}, Lh40;->a(Ljava/lang/String;Ljava/lang/Object;Lg40;)V
 
     .line 95
     .line 96
