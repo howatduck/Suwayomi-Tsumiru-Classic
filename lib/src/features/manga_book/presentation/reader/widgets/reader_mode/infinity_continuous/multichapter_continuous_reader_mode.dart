@@ -5,7 +5,6 @@
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
@@ -23,9 +22,13 @@ import '../../../../../../../utils/extensions/custom_extensions.dart';
 import '../../../../../../../utils/misc/app_utils.dart';
 import '../../../../../../../utils/misc/toast/toast.dart';
 import '../../../../../../../utils/motion/reduce_motion.dart';
+import '../../../../../../../utils/platform/platform_runtime.dart';
 import '../../../../../../../utils/texture_limit.dart';
+import '../../../../../../../utils/theme/brand.dart';
+import '../../../../../../../widgets/custom_circular_progress_indicator.dart';
 import '../../../../../../../widgets/server_image.dart';
 import '../../../../../../../widgets/zoom/scroll_offset_to_scroll_controller.dart';
+import '../../../../../../../widgets/zoom/zoom_view.dart';
 import '../../../../../../history/presentation/history_controller.dart';
 import '../../../../../../offline/data/offline_download_providers.dart';
 import '../../../../../../offline/data/offline_repository.dart';
@@ -46,6 +49,7 @@ import '../../../../manga_details/controller/manga_details_controller.dart';
 import '../../../../manga_details/controller/scanlator_dedup.dart';
 import '../../../controller/auto_scroll_controller.dart';
 import '../../../controller/reader_controller.dart';
+import '../../../controller/reader_load_ahead.dart';
 import '../../../controller/reader_settings_model.dart';
 import '../../../utils/download_ahead.dart';
 import '../../../utils/flush_progress_on_lifecycle.dart';
@@ -140,6 +144,7 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       ),
       [scrollOffsetController],
     );
+    final viewportJumpSignal = useValueNotifier(0);
 
     final loadedChapters = useState<List<_LoadedChapter>>([
       (pages: chapterPages, chapter: chapter, chapterId: chapter.id),
@@ -560,6 +565,8 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
     final bool isDoubleTapZoomEnabled = ref
         .watch(longStripDoubleTapToZoomProvider)
         .ifNull(true);
+    final bool desktopZoom = isDesktopTarget;
+    final bool modifierScrollToZoom = desktopZoom && isPinchToZoomEnabled;
     final bool isZoomOutDisabled = ref
         .watch(longStripDisableZoomOutProvider)
         .ifNull();
@@ -637,8 +644,9 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
 
     final bool autoScrollActive = ref.watch(autoScrollActiveProvider);
     final bool smoothAutoScroll =
-        ref.watch(smoothAutoScrollProvider) ??
-        DBKeys.smoothAutoScroll.initial as bool;
+        (ref.watch(smoothAutoScrollProvider) ??
+            DBKeys.smoothAutoScroll.initial as bool) &&
+        !BrandColors.of(context).flat;
     final int autoScrollIntervalSeconds =
         ref.watch(autoScrollIntervalSecondsProvider) ??
         DBKeys.autoScrollIntervalSeconds.initial as int;
@@ -729,19 +737,26 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       info.dispose();
     }
 
+    final canLoadAhead = ref.watch(readerCanLoadAheadProvider);
+    final canLoadAheadRef = useRef(canLoadAhead);
+    canLoadAheadRef.value = canLoadAhead;
+    final lastPrefetchIndex = useRef<int?>(null);
+
     // Prefetch in reading order; a new seek or chapter load cancels the old sweep by generation.
     void prefetchPagesFrom(int startGlobalIndex) {
       final gen = ++prefetchGen.value;
+      final loadAhead = canLoadAheadRef.value;
+      lastPrefetchIndex.value = startGlobalIndex;
       Future(() async {
         final urls = <String>[
           for (final c in loadedRef.value) ...c.pages.pages,
         ];
         if (urls.isEmpty) return;
-        final start = startGlobalIndex.clamp(0, urls.length - 1);
-        final order = <int>[
-          for (var i = start; i < urls.length; i++) i,
-          for (var i = start - 1; i >= 0; i--) i,
-        ];
+        final order = buildContinuousPrefetchOrder(
+          urls: urls,
+          startGlobalIndex: startGlobalIndex,
+          canLoadAhead: loadAhead,
+        );
         for (final i in order) {
           if (!context.mounted || prefetchGen.value != gen) return;
           try {
@@ -768,6 +783,15 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       });
       return () => adjustIdleTimer.value?.cancel();
     }, const []);
+
+    final lastCanLoadAhead = useRef<bool?>(null);
+    useEffect(() {
+      final previous = lastCanLoadAhead.value;
+      lastCanLoadAhead.value = canLoadAhead;
+      if (previous == null || previous == canLoadAhead) return null;
+      prefetchPagesFrom(currentGlobalIndex());
+      return null;
+    }, [canLoadAhead]);
 
     // Suppress neighbour loading while a programmatic jump settles.
     void markScrollAdjusting() {
@@ -1093,6 +1117,9 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
               InfinityContinuousConfig.minVisibleAreaThreshold,
         );
         if (globalIdx == null) return;
+        if (!canLoadAheadRef.value && lastPrefetchIndex.value != globalIdx) {
+          prefetchPagesFrom(globalIdx);
+        }
 
         int cumulative = 0;
         for (final ch in loaded) {
@@ -1284,6 +1311,9 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
           );
         } else {
           pos.jumpTo(target);
+        }
+        if (BrandColors.of(context).flat) {
+          viewportJumpSignal.value++;
         }
         return true;
       } catch (_) {
@@ -1481,7 +1511,7 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       Widget loadingPlaceholder([double? progress]) {
         return placeholderBox(
           child: Center(
-            child: CircularProgressIndicator(
+            child: BusyCircularProgressIndicator(
               value: progress,
               color: spinnerColor,
             ),
@@ -1715,7 +1745,9 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       speed: mouseScrollSpeed,
       axis: scrollDirection,
       reverse: reverse,
-      positionOf: () => scrollOffsetController.position,
+      positionOf: () => modifierScrollToZoom && isZoomScrollModifierPressed()
+          ? null
+          : scrollOffsetController.position,
       child: edgeAwareList,
     );
 
@@ -1731,17 +1763,20 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
     );
 
     final child = AppUtils.wrapOn(
-      !kIsWeb &&
-              (Platform.isAndroid || Platform.isIOS) &&
-              (isPinchToZoomEnabled || isDoubleTapZoomEnabled)
+      isPinchToZoomEnabled || isDoubleTapZoomEnabled
           ? (Widget child) => ReaderZoomView(
               controller: zoomScrollController,
               scrollAxis: scrollDirection,
               reverse: reverse,
               maxScale: InfinityContinuousConfig.maxZoomScale,
-              minScale: isZoomOutDisabled ? 1 : 0.5,
+              minScale: isZoomOutDisabled
+                  ? 1
+                  : desktopZoom
+                  ? InfinityContinuousConfig.desktopMinZoomScale
+                  : InfinityContinuousConfig.mobileMinZoomScale,
               pinchEnabled: isPinchToZoomEnabled,
               doubleTapToZoom: isDoubleTapZoomEnabled,
+              modifierScrollToZoom: modifierScrollToZoom,
               onScaleChanged: (scale) {
                 final notifier = ref.read(readerIsZoomedInProvider.notifier);
                 final zoomed = scale > 1.01;
@@ -1771,6 +1806,7 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       onNext: () => handlePageNavigation(isNext: true),
       onViewportScrollForward: () => handleViewportScroll(forward: true),
       onViewportScrollBackward: () => handleViewportScroll(forward: false),
+      viewportJumpSignal: viewportJumpSignal,
       // Use the shared jump path to keep page index, prefetch, and scroll-adjust guards in sync.
       onJumpToFirst: () => jumpToChapterRelative(0),
       onJumpToLast: () => jumpToChapterRelative(

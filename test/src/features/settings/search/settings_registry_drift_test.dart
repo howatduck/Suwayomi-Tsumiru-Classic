@@ -286,6 +286,37 @@ void _expectIdsMatchRegistry(
 
 void main() {
   group('settings registry drift guard', () {
+    for (final width in [400.0, 1200.0]) {
+      testWidgets(
+        'Appearance matches visible registry entries at width $width',
+        variant: const TargetPlatformVariant({
+          TargetPlatform.android,
+          TargetPlatform.linux,
+        }),
+        (tester) async {
+          tester.view.physicalSize = Size(width, 10000);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          late List<SettingsSearchEntry> visibleEntries;
+          await _pumpScreen(
+            tester,
+            await _container(
+              extra: [appThemeKeyProvider.overrideWith(_CustomTheme.new)],
+            ),
+            Consumer(
+              builder: (context, ref, _) {
+                visibleEntries = appearanceSettingsSearchEntries
+                    .where((entry) => entry.visible(ref, context))
+                    .toList();
+                return const AppearanceScreen();
+              },
+            ),
+          );
+          _expectIdsMatchRegistry(tester, visibleEntries);
+        },
+      );
+    }
+
     testWidgets('every screen matches its registry entries', (tester) async {
       // Long pages build their rows lazily; a tall surface mounts them all.
       tester.view.physicalSize = const Size(800, 10000);
@@ -305,21 +336,23 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       }
 
-      // Lock to portrait exists only on phone-sized screens.
+      // The two portrait options have mutually exclusive viewport gates.
       tester.view.physicalSize = const Size(400, 10000);
       await pumpAndCheck(
         await _container(),
         const GeneralScreen(),
-        generalSettingsSearchEntries,
+        generalSettingsSearchEntries
+            .where((entry) => entry.id != 'hideStatusBarLargePortrait')
+            .toList(),
       );
-      tester.view.physicalSize = const Size(800, 10000);
 
+      tester.view.physicalSize = const Size(800, 10000);
       await pumpAndCheck(
-        await _container(
-          extra: [appThemeKeyProvider.overrideWith(_CustomTheme.new)],
-        ),
-        const AppearanceScreen(),
-        appearanceSettingsSearchEntries,
+        await _container(),
+        const GeneralScreen(),
+        generalSettingsSearchEntries
+            .where((entry) => entry.id != 'lockToPortrait')
+            .toList(),
       );
 
       final dummyLink = HttpLink('http://localhost/');
