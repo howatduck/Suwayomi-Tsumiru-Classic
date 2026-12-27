@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="io.github.aaronbamblett.tsumiru">
+     <!-- Classic: ca.mpreg:imagedecoder (added in upstream 1.8.0 for AVIF
+          transcode and long-strip region decoding) declares minSdk 24, but
+          its native libraries reference no API 24+ libc symbols and its
+          classes only use long-standing Android APIs, so it runs on API 23.
+          Force the manifest merger to accept it. -->
+     <uses-sdk tools:overrideLibrary="ca.mpreg.imagedecoder" />
      <uses-permission android:name="android.permission.INTERNET" />
      <!-- Background chapter downloads: keep the download orchestration alive with
           the screen off via a foreground service (dataSync type, Android 14+),

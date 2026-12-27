@@ -135,6 +135,15 @@ dropped.
   `LocalizationPlugin` smali target still matches the committed
   reference byte for byte and that the engine still references
   exactly the four known `LIBC_N` symbols.
+  Upstream 1.8.0 also added `ca.mpreg:imagedecoder:18` (AVIF transcode,
+  long-strip region decoding), whose AAR declares minSdk 24. Its native
+  libraries import no API 24+ libc symbols (checked arm64-v8a,
+  armeabi-v7a, x86_64) and its classes only touch long-standing APIs,
+  so the Classic manifest forces it in with
+  `tools:overrideLibrary="ca.mpreg.imagedecoder"`. One caveat: the
+  library references `Bitmap.Config.RGBA_F16` (API 26) on its HDR
+  gainmap path, which the app never requests (it decodes to ARGB_8888);
+  HDR gainmap images may fail to decode on Android 6.0.
 - v1.7.0 + Classic patches (see Releases, tag `v1.7.0`):
   same patch stack as below, re-applied onto upstream v1.7.0
   (Flutter 3.50.2, compileSdk 37). Built by GitHub Actions
