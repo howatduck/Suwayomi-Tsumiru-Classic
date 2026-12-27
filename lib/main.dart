@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:app_links/app_links.dart';
 import 'package:connectivity_plus_linux_portal/connectivity_plus_linux_portal.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -22,9 +23,12 @@ import 'package:workmanager/workmanager.dart';
 import 'src/constants/brand_icons.dart';
 import 'src/constants/db_keys.dart';
 import 'src/constants/enum.dart';
+import 'src/constants/image_codec_licenses.dart';
 import 'src/constants/inter_license.dart';
 import 'src/constants/timeout_constants.dart';
+import 'src/features/about/data/about_repository.dart';
 import 'src/features/about/data/hosted_web_update.dart';
+import 'src/features/about/data/macos_app_updater.dart';
 import 'src/features/about/presentation/about/controllers/about_controller.dart';
 import 'src/features/account/data/account_bootstrap.dart';
 import 'src/features/account/data/account_session_startup.dart';
@@ -39,6 +43,8 @@ import 'src/features/auth/data/basic_auth_migration.dart';
 import 'src/features/auth/data/custom_headers_store.dart';
 import 'src/features/auth/data/secure_credentials_provider.dart';
 import 'src/features/library/data/badge_preference_migration.dart';
+import 'src/features/local_server/data/local_server_controller.dart';
+import 'src/features/manga_book/presentation/reader/utils/flush_progress_on_lifecycle.dart';
 import 'src/features/notifications/data/background/notification_background_entry.dart';
 import 'src/features/offline/data/account_storage_recovery_state.dart';
 import 'src/features/offline/data/background/background_download_controller_shim.dart';
@@ -52,9 +58,9 @@ import 'src/features/offline/data/offline_server_identity_repository.dart';
 import 'src/features/onboarding/data/onboarding_complete.dart';
 import 'src/features/onboarding/data/server_resolver.dart';
 import 'src/features/settings/data/grid_cover_preference_migration.dart';
+import 'src/features/settings/data/long_strip_padding_preference_migration.dart';
 import 'src/features/settings/data/reader_animation_preference_migration.dart';
 import 'src/features/settings/presentation/appearance/widgets/eink_mode/eink_mode_settings.dart';
-import 'src/features/settings/presentation/reader/widgets/reader_paged_prefs/reader_paged_prefs.dart';
 import 'src/features/settings/presentation/server/widget/client/server_port_tile/server_port_tile.dart';
 import 'src/features/settings/presentation/server/widget/client/server_url_tile/hosted_base_uri.dart';
 import 'src/features/settings/presentation/server/widget/client/server_url_tile/server_url_tile.dart';
@@ -79,6 +85,7 @@ import 'src/utils/network/first_endpoint_selection.dart';
 import 'src/utils/network/graphql_errors.dart';
 import 'src/utils/platform/eink_device.dart';
 import 'src/utils/platform/is_flatpak.dart';
+import 'src/utils/platform/platform_runtime.dart';
 import 'src/utils/soft_clear_image_cache.dart';
 import 'src/widgets/app_error_app.dart';
 import 'src/widgets/cover_cache/cover_cache.dart';
@@ -126,14 +133,26 @@ Future<void> _startApp() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
   registerBrandIconsLicense();
   registerInterLicense();
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.windows)) {
+    registerImageCodecLicenses(
+      webpOnly: defaultTargetPlatform == TargetPlatform.windows,
+    );
+  }
   await _setUpCrashReporting();
   // Initialize after the binding and before starting any download service.
   initForegroundTaskService();
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
     Workmanager().initialize(notificationCallbackDispatcher);
   }
   if (isFlatpak) {
     ConnectivityPlusLinuxPortalPlugin.registerWith();
+  }
+  if (isMacOSRuntime) {
+    await FilePicker.skipEntitlementsChecks();
   }
   final packageInfo = await PackageInfo.fromPlatform();
   _logBoot(
@@ -141,8 +160,15 @@ Future<void> _startApp() async {
     '(${defaultTargetPlatform.name})',
   );
   final sharedPreferences = await SharedPreferences.getInstance();
+  final localServer = LocalServerController(prefs: sharedPreferences);
   // Restore the desktop window before the first frame.
-  await initDesktopWindow(sharedPreferences);
+  await initDesktopWindow(
+    sharedPreferences,
+    onBeforeClose: () async {
+      await flushPendingReaderProgress();
+      await localServer.stop();
+    },
+  );
   final legacyBoxBytes = await deleteLegacyGraphqlCacheBox();
   if (legacyBoxBytes != null) {
     _logBoot('deleted legacy graphql cache box: $legacyBoxBytes bytes');
@@ -171,12 +197,25 @@ Future<void> _startApp() async {
     }
   }
 
+  final macOSUpdater = MacOSAppUpdater();
   final container = _createSessionContainer(
     packageInfo,
     sharedPreferences,
+    localServer: localServer,
     hostedWeb: hostedWeb,
     hostedProbeResult: hostedProbeResult,
+    macOSUpdater: macOSUpdater,
   );
+
+  try {
+    if (await macOSUpdater.initialize()) {
+      await macOSUpdater.setAutomaticChecks(
+        container.read(checkForUpdatesOnLaunchProvider) ?? true,
+      );
+    }
+  } catch (e, st) {
+    debugPrint('macOS updater init failed: $e\n$st');
+  }
 
   final secure = container.read(secureStorageProvider);
 
@@ -204,15 +243,15 @@ Future<void> _startApp() async {
   }
 
   try {
-    await migrateSplitTallImagesDefault(sharedPreferences);
-  } catch (e, st) {
-    debugPrint('splitTallImages default migration failed: $e\n$st');
-  }
-
-  try {
     await migrateReaderAnimationPreference(sharedPreferences);
   } catch (e, st) {
     debugPrint('reader animation merge migration failed: $e\n$st');
+  }
+
+  try {
+    await migrateLongStripPaddingPreference(sharedPreferences);
+  } catch (e, st) {
+    debugPrint('long strip padding migration failed: $e\n$st');
   }
 
   try {
@@ -417,7 +456,25 @@ Future<void> _startApp() async {
       }),
     );
   }
-  var startup = AccountSessionStartup(container)..start();
+  var startup = AccountSessionStartup(container);
+  var sessionWasLocalServer = localServer.enabled;
+  var sessionLocalDataDir = localServer.customDataDir;
+  if (!localServer.enabled || localServer.state.isRunning) {
+    startup.start();
+  }
+  localServer.setSessionBoundary((action) async {
+    var ran = false;
+    Future<void> runOnce() async {
+      if (ran) return;
+      ran = true;
+      await action();
+    }
+    try {
+      await activeContainer.read(accountSessionStorageProvider).run(runOnce);
+    } on StateError {
+      await runOnce();
+    }
+  });
   _setupDeepLinkListener(() => activeContainer);
 
   Future<ProviderContainer> restartSession(ProviderContainer previous) async {
@@ -431,9 +488,11 @@ Future<void> _startApp() async {
     final next = _createSessionContainer(
       packageInfo,
       sharedPreferences,
+      localServer: localServer,
       hostedWeb: hostedWeb,
       hostedProbeResult: hostedProbeResult,
       coverCache: previous.read(coverCacheManagerProvider),
+      macOSUpdater: previous.read(macOSAppUpdaterProvider),
     );
     OfflineStorage? transferred;
     AccountSessionStartup? nextStartup;
@@ -443,31 +502,58 @@ Future<void> _startApp() async {
         next.read(credentialsProvider.future),
         next.read(customHttpHeadersProvider.future),
       ]);
-      next
-          .read(authRecoveryTargetProvider.notifier)
-          .set(previous.read(authRecoveryTargetProvider));
-      next
-          .read(needsReauthProvider.notifier)
-          .set(previous.read(needsReauthProvider));
+      final sameAuthScope =
+          sessionWasLocalServer == localServer.enabled &&
+          (!localServer.enabled ||
+              sessionLocalDataDir == localServer.customDataDir);
+      if (sameAuthScope) {
+        next
+            .read(authRecoveryTargetProvider.notifier)
+            .set(previous.read(authRecoveryTargetProvider));
+        next
+            .read(needsReauthProvider.notifier)
+            .set(previous.read(needsReauthProvider));
+      }
       // A session restart follows a real account or server change, so
       // running work must stop too: revoke and advance the epoch.
       await CatchupStateStore(sharedPreferences).setIdentityAuthorized(false);
       next
           .read(accountStorageRecoveryProvider.notifier)
           .update(previous.read(accountStorageRecoveryProvider));
+      final wasLocalServer = sessionWasLocalServer;
       transferred = oldStorage.take();
-      await next
-          .read(offlineRuntimeStorageProvider.notifier)
-          .replace(drain: () async {}, open: () async => transferred);
+      if (localServer.enabled) {
+        if (transferred != null) {
+          await transferred.db.close();
+          transferred = null;
+        }
+        await next
+            .read(offlineRuntimeStorageProvider.notifier)
+            .replace(drain: () async {}, open: () async => null);
+      } else if (transferred != null) {
+        await next
+            .read(offlineRuntimeStorageProvider.notifier)
+            .replace(drain: () async {}, open: () async => transferred);
+      } else if (wasLocalServer) {
+        try {
+          await restoreAccountSession(next);
+        } catch (error, stack) {
+          debugPrint('account storage restore after local server failed: $error\n$stack');
+        }
+      }
       next.read(authCredentialsStoreProvider.notifier).activateSession();
       next.read(authCoordinatorProvider.notifier);
       if (!hostedWeb) {
         next.read(serverEndpointResolverProvider.notifier);
       }
       nextStartup = AccountSessionStartup(next);
-      nextStartup.start();
+      if (!localServer.enabled || localServer.state.isRunning) {
+        nextStartup.start();
+      }
       startup = nextStartup;
       activeContainer = next;
+      sessionWasLocalServer = localServer.enabled;
+      sessionLocalDataDir = localServer.customDataDir;
       next
           .read(hostedWebProbeResultProvider.notifier)
           .update(hostedProbeResult);
@@ -508,9 +594,15 @@ Future<void> _startApp() async {
     if (!current() || activeContainer != retained) return;
     retained.invalidate(backgroundDownloadControllerProvider);
     startup = AccountSessionStartup(retained);
-    await startup.start();
+    if (!localServer.enabled || localServer.state.isRunning) {
+      await startup.start();
+    }
   }
 
+  if (localServer.enabled &&
+      sharedPreferences.getBool(DBKeys.onboardingComplete.name) == true) {
+    unawaited(localServer.start());
+  }
   _logBoot('runApp');
   runApp(
     AccountSessionHost(
@@ -522,6 +614,12 @@ Future<void> _startApp() async {
         return (
           session.read(authTypeKeyProvider),
           session.read(currentServerAddressProvider),
+          localServer.enabled,
+          localServer.state.isRunning ? localServer.state.activePort : null,
+          localServer.state.serverVersion,
+          localServer.customDataDir,
+          localServer.channel,
+          localServer.allowLan,
           session.read(credentialsProvider).value,
           credentials?.accountBinding,
           credentials?.uiAccessToken,
@@ -545,9 +643,11 @@ Future<void> _startApp() async {
 ProviderContainer _createSessionContainer(
   PackageInfo packageInfo,
   SharedPreferences preferences, {
+  required LocalServerController localServer,
   required bool hostedWeb,
   HostedProbeResult hostedProbeResult = HostedProbeResult.unknown,
   CacheManager? coverCache,
+  required MacOSAppUpdater macOSUpdater,
 }) => ProviderContainer(
   observers: [ProviderFailureLogger()],
   retry: (retryCount, error) => isConnectionError(error)
@@ -556,12 +656,14 @@ ProviderContainer _createSessionContainer(
   overrides: [
     packageInfoProvider.overrideWithValue(packageInfo),
     sharedPreferencesProvider.overrideWithValue(preferences),
+    localServerControllerProvider.overrideWithValue(localServer),
     hostedWebProvider.overrideWithValue(hostedWeb),
     hostedWebProbeResultProvider.overrideWith(
       () => HostedWebProbeResult(hostedProbeResult),
     ),
     if (coverCache != null)
       coverCacheManagerProvider.overrideWithValue(coverCache),
+    macOSAppUpdaterProvider.overrideWithValue(macOSUpdater),
     authSessionTransitionProvider.overrideWith(
       (ref) => ref.read(accountSessionStorageProvider),
     ),
@@ -661,18 +763,25 @@ void _setupDeepLinkListener(ProviderContainer Function() currentContainer) {
     return;
   }
 
+  String? lastLink;
+  void handleLink(Uri uri) {
+    if (uri.toString() == lastLink) return;
+    lastLink = uri.toString();
+    unawaited(handleUri(uri));
+  }
+
   final appLinks = AppLinks();
   appLinks
       .getInitialLink()
       .then((uri) {
-        if (uri != null) unawaited(handleUri(uri));
+        if (uri != null) handleLink(uri);
       })
       .catchError((e) {
         debugPrint('AppLinks initial link could not be read');
       });
 
   appLinks.uriLinkStream.listen(
-    (uri) => unawaited(handleUri(uri)),
+    handleLink,
     onError: (_) => debugPrint('AppLinks link stream failed'),
   );
 }

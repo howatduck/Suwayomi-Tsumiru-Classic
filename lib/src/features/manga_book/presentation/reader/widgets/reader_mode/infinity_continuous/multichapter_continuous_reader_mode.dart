@@ -36,7 +36,6 @@ import '../../../../../../settings/presentation/incognito/incognito_mode.dart';
 import '../../../../../../settings/presentation/reader/widgets/reader_feedback_toasts_tile/reader_feedback_toasts_tile.dart';
 import '../../../../../../settings/presentation/reader/widgets/reader_general_prefs/reader_general_prefs.dart';
 import '../../../../../../settings/presentation/reader/widgets/reader_mouse_scroll_speed_slider/reader_mouse_scroll_speed_slider.dart';
-import '../../../../../../settings/presentation/reader/widgets/reader_paged_prefs/reader_paged_prefs.dart';
 import '../../../../../../settings/presentation/reader/widgets/reader_pinch_to_zoom/reader_pinch_to_zoom.dart';
 import '../../../../../../settings/presentation/reader/widgets/reader_webtoon_prefs/reader_webtoon_prefs.dart';
 import '../../../../../../settings/presentation/reader/widgets/reader_zoom_toggles/reader_zoom_toggles.dart';
@@ -53,6 +52,7 @@ import '../../../controller/reader_load_ahead.dart';
 import '../../../controller/reader_settings_model.dart';
 import '../../../utils/download_ahead.dart';
 import '../../../utils/flush_progress_on_lifecycle.dart';
+import '../../../utils/native_page_decoder.dart';
 import '../../../utils/reader_initial_page.dart';
 import '../../../utils/reader_page_offset.dart';
 import '../../../utils/reader_progress_queue.dart';
@@ -577,18 +577,9 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       notifier.state = false;
       return () => notifier.state = false;
     }, const []);
-    // Pages over the texture limit are always cut; the Split tall images
-    // setting also cuts pages taller than two screens. A null limit means the
-    // GPU takes any height.
     final textureLimitState = ref.watch(textureLimitProvider);
     final textureLimit = textureLimitState.value;
-    final cutToScreens = ref
-        .watch(splitTallImagesProvider)
-        .ifNull(splitTallImagesDefault);
-    final splitTallImages =
-        !kIsWeb &&
-        textureLimitState.hasValue &&
-        (cutToScreens || textureLimit != null);
+    final cutTallPages = !kIsWeb && textureLimitState.hasValue;
     final bool cropBorders = ref.watch(cropBordersWebtoonProvider).ifNull();
     final bool alwaysShowTransition = ref
         .watch(alwaysShowChapterTransitionProvider)
@@ -663,37 +654,23 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
     // Cache decoded aspect-derived extents before display so pages cannot resize on arrival.
     Future<void> decodeAndCacheHeight(String url, int gen) async {
       if (pageHeights.value.containsKey(url)) return;
-      final limit = kIsWeb ? null : await ref.read(textureLimitProvider.future);
-      final cutToScreens =
-          !kIsWeb &&
-          ref.read(splitTallImagesProvider).ifNull(splitTallImagesDefault);
-      if (cutToScreens || limit != null) {
-        final size = await tallPageIntrinsicSize(
+      if (!kIsWeb) {
+        final intrinsic = await tallPageIntrinsicSize(
           await serverPageFilePath(ref, url),
-        );
-        if (!context.mounted) return;
-        final layout = layoutParams.value;
-        final cross = layout.naturalSize
-            ? math.min(
-                isHorizontal ? size.height : size.width,
-                isHorizontal ? context.height : context.width,
-              )
-            : layout.columnWidth;
-        // Same decision as TallPageImage, so strip pages reserve their extent
-        // from the header alone instead of a full decode.
-        final stripHeight = tallPageStripHeight(
-          source: size,
-          displayWidth: isHorizontal ? cross * size.width / size.height : cross,
-          viewportHeight: MediaQuery.sizeOf(context).height,
-          textureLimit: limit,
-          cutToScreens: cutToScreens,
-        );
-        if (stripHeight != null) {
-          if (prefetchGen.value == gen) {
-            pageHeights.value[url] = isHorizontal
-                ? cross * size.width / size.height
-                : cross * size.height / size.width;
-          }
+        ).catchError((_) => null);
+        final size = intrinsic?.size;
+        if (!context.mounted || prefetchGen.value != gen) return;
+        if (size != null && size.width > 0 && size.height > 0) {
+          final layout = layoutParams.value;
+          final cross = layout.naturalSize
+              ? math.min(
+                  isHorizontal ? size.height : size.width,
+                  isHorizontal ? context.height : context.width,
+                )
+              : layout.columnWidth;
+          pageHeights.value[url] = isHorizontal
+              ? cross * size.width / size.height
+              : cross * size.height / size.width;
           return;
         }
       }
@@ -781,7 +758,16 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) prefetchPagesFrom(currentChapterPageIndex.value);
       });
-      return () => adjustIdleTimer.value?.cancel();
+      return () {
+        adjustIdleTimer.value?.cancel();
+        unawaited(NativePageDecoder.clearMemoryCache());
+      };
+    }, const []);
+
+    useEffect(() {
+      final observer = _MemoryPressureObserver();
+      WidgetsBinding.instance.addObserver(observer);
+      return () => WidgetsBinding.instance.removeObserver(observer);
     }, const []);
 
     final lastCanLoadAhead = useRef<bool?>(null);
@@ -1577,13 +1563,13 @@ class MultiChapterContinuousReaderMode extends HookConsumerWidget {
           return pagesAtNaturalSize ? Center(child: image) : image;
         },
       );
-      if (splitTallImages) {
+      if (cutTallPages) {
         page = TallPageImage(
           key: ValueKey(serverImageRequest(ref, loc.imageUrl).cacheKey),
           cacheKey: serverImageRequest(ref, loc.imageUrl).cacheKey,
           filePath: () => serverPageFilePath(ref, loc.imageUrl),
           limit: textureLimit,
-          cutToScreens: cutToScreens,
+          cropBorders: cropBorders,
           crossAxisExtent: crossAxisExtent,
           horizontal: isHorizontal,
           naturalSize: pagesAtNaturalSize,
@@ -1886,6 +1872,12 @@ void _markChapterRead(
     }),
   );
   // Do not invalidate chapter providers mid-read: remounting resets scroll; refresh on reader exit.
+}
+
+class _MemoryPressureObserver with WidgetsBindingObserver {
+  @override
+  void didHaveMemoryPressure() =>
+      unawaited(NativePageDecoder.clearMemoryCache());
 }
 
 class _PageLoc {

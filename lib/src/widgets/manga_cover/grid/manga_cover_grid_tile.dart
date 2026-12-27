@@ -16,6 +16,7 @@ import '../../../constants/enum.dart';
 import '../../../constants/gen/assets.gen.dart';
 import '../../../features/manga_book/domain/manga/manga_model.dart';
 import '../../../features/manga_book/presentation/manga_thumbnail_viewer/cover_viewer.dart';
+import '../../../utils/cover_decode_image.dart';
 import '../../../utils/extensions/custom_extensions.dart';
 import '../../../utils/theme/brand.dart';
 import '../../custom_circular_progress_indicator.dart';
@@ -44,17 +45,13 @@ double _titleBlockHeight(BuildContext context, int maxLines) =>
         maxLines +
     _kTitlePadding * 2;
 
-int _coverDecodeBucket(double logicalExtent, double dpr) {
-  final px = (logicalExtent * dpr).ceil().clamp(1, 1 << 16);
-  return (((px + 63) ~/ 64) * 64).clamp(64, 1 << 16);
-}
-
 class MangaCoverGridTile extends StatefulWidget {
   const MangaCoverGridTile({
     super.key,
     this.manga,
     this.onPressed,
     this.onLongPress,
+    this.onSecondaryTapAt,
     this.onContinueReading,
     this.showTitle = true,
     this.titleBelow = false,
@@ -81,6 +78,7 @@ class MangaCoverGridTile extends StatefulWidget {
   final MangaDto? manga;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
+  final ValueChanged<Offset>? onSecondaryTapAt;
 
   final String? coverUrlOverride;
   final String? coverVersionOverride;
@@ -197,6 +195,9 @@ class _MangaCoverGridTileState extends State<MangaCoverGridTile> {
           // Manga-less cards always set onPressed, so there is no default tap.
         },
         onLongPress: widget.onLongPress,
+        onSecondaryTapDown: widget.onSecondaryTapAt == null
+            ? null
+            : (details) => widget.onSecondaryTapAt!(details.globalPosition),
         child: freeform
             // Avoid vertical stretch; bottom-align variable covers within each aligned-grid row.
             ? Column(
@@ -431,7 +432,7 @@ class _MangaCoverGridTileState extends State<MangaCoverGridTile> {
               widget.fallbackCoverVersionOverride ??
               widget.manga?.thumbnailUrlLastFetched,
           memCacheWidth: constraints.hasBoundedWidth
-              ? _coverDecodeBucket(
+              ? coverDecodeBucket(
                   constraints.maxWidth,
                   MediaQuery.devicePixelRatioOf(context),
                 )
@@ -439,7 +440,7 @@ class _MangaCoverGridTileState extends State<MangaCoverGridTile> {
           // A uniform tile crops the cover to its own shape, so decode enough of
           // it to cover both sides; capping the width alone blurs wide covers.
           memCacheHeight: !freeform && constraints.hasBoundedHeight
-              ? _coverDecodeBucket(
+              ? coverDecodeBucket(
                   constraints.maxHeight,
                   MediaQuery.devicePixelRatioOf(context),
                 )

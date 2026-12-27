@@ -4,18 +4,21 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ImageDecoder
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import ca.mpreg.imagedecoder.ImageDecoder
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -24,12 +27,11 @@ import java.util.concurrent.Executors
 
 import dev.darttools.flutter_android_volume_keydown.FlutterAndroidVolumeKeydownActivity;
 
-private const val MAX_TRANSCODE_PIXELS = 16_000_000L
+private const val JPEG_MAX_SIDE = 65_500
 
 class MainActivity: FlutterAndroidVolumeKeydownActivity() {
-    private val stripExecutor = Executors.newSingleThreadExecutor()
-    private val stripDecoders = mutableMapOf<String, Pair<BitmapRegionDecoder, MutableSet<String>>>()
     private val backgroundExecutor = Executors.newFixedThreadPool(3)
+    private var pageStripDecoder: PageStripDecoder? = null
     private var statusBarRequestId = 0
     private var pendingStatusBarHidden: Boolean? = null
 
@@ -75,141 +77,26 @@ class MainActivity: FlutterAndroidVolumeKeydownActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tsumiru/image_transcoder")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "sdkInt" -> result.success(Build.VERSION.SDK_INT)
-                    "transcodeFileToJpeg" -> {
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                            result.success(false)
+                    "transcodeAvif" -> {
+                        val src = call.argument<String>("src")
+                        val dst = call.argument<String>("dst")
+                        val maxPixels = call.argument<Int>("maxPixels")
+                        if (src == null || dst == null || maxPixels == null || maxPixels <= 0) {
+                            result.error("INVALID_ARGS", "src, dst and a positive maxPixels are required", null)
                             return@setMethodCallHandler
                         }
-
-                        val path = call.argument<String>("path")
-                        if (path == null) {
-                            result.error("INVALID_ARGS", "Path cannot be null", null)
-                            return@setMethodCallHandler
-                        }
-
-                        val sourceFile = File(path)
-                        if (!sourceFile.exists()) {
-                            result.error("FILE_NOT_FOUND", "File does not exist: $path", null)
-                            return@setMethodCallHandler
-                        }
-
                         backgroundExecutor.execute {
-                            val tempFile = File(sourceFile.parentFile, "${sourceFile.name}.tmp")
-                            var decoded: Bitmap? = null
-                            var flattened: Bitmap? = null
-                            var success = false
-                            try {
-                                val source = ImageDecoder.createSource(sourceFile)
-                                val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                                    // Software allocation bypasses Codec2 hardware limits
-                                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                                    val pixels = info.size.width.toLong() * info.size.height
-                                    if (pixels > MAX_TRANSCODE_PIXELS) {
-                                        var sampleSize = 2
-                                        while (pixels > MAX_TRANSCODE_PIXELS * sampleSize * sampleSize) {
-                                            sampleSize *= 2
-                                        }
-                                        decoder.setTargetSampleSize(sampleSize)
-                                    }
-                                }
-                                decoded = bitmap
-
-                                // JPEG has no alpha, so transparent pixels would turn black
-                                val opaque = if (bitmap.hasAlpha()) {
-                                    flattenOnWhite(bitmap).also { flattened = it }
-                                } else {
-                                    bitmap
-                                }
-
-                                FileOutputStream(tempFile).use { out ->
-                                    opaque.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                                }
-                                success = tempFile.length() > 0L && tempFile.renameTo(sourceFile)
-                            } catch (e: Throwable) {
-                                success = false
-                            } finally {
-                                decoded?.recycle()
-                                flattened?.recycle()
-                                if (tempFile.exists()) {
-                                    tempFile.delete()
-                                }
-                                runOnUiThread { result.success(success) }
-                            }
+                            val success = transcodeAvif(File(src), File(dst), maxPixels)
+                            runOnUiThread { result.success(success) }
                         }
                     }
                     else -> result.notImplemented()
                 }
             }
+        pageStripDecoder = PageStripDecoder(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tsumiru/page_strips")
             .setMethodCallHandler { call, result ->
-                if (call.method != "decodeStrip" && call.method != "release") {
-                    result.notImplemented()
-                    return@setMethodCallHandler
-                }
-                val path = call.argument<String>("path")
-                val owner = call.argument<String>("owner")
-                if (path == null || owner == null) {
-                    result.error("INVALID_ARGS", "Path and owner are required", null)
-                    return@setMethodCallHandler
-                }
-                stripExecutor.execute {
-                    try {
-                        if (call.method == "release") {
-                            stripDecoders[path]?.let { entry ->
-                                entry.second.remove(owner)
-                                if (entry.second.isEmpty()) {
-                                    entry.first.recycle()
-                                    stripDecoders.remove(path)
-                                }
-                            }
-                            runOnUiThread { result.success(null) }
-                        } else {
-                            val top = call.argument<Int>("top") ?: -1
-                            val height = call.argument<Int>("height") ?: 0
-                            val entry = stripDecoders.getOrPut(path) {
-                                Pair(
-                                    requireNotNull(BitmapRegionDecoder.newInstance(path, false)),
-                                    mutableSetOf()
-                                )
-                            }
-                            entry.second.add(owner)
-                            val decoder = entry.first
-                            // Strip height is decided in Dart (texture limit, or
-                            // two screens when Split tall images is on); only the
-                            // bounds are checked here.
-                            require(top >= 0 && height > 0 &&
-                                top.toLong() + height <= decoder.height)
-                            val options = BitmapFactory.Options().apply {
-                                inPreferredConfig = Bitmap.Config.ARGB_8888
-                                inScaled = false
-                            }
-                            val bitmap = requireNotNull(decoder.decodeRegion(
-                                Rect(0, top, decoder.width, top + height), options
-                            ))
-                            val payload = try {
-                                val pixels = IntArray(bitmap.width * bitmap.height)
-                                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                                val rgba = ByteArray(pixels.size * 4)
-                                for (i in pixels.indices) {
-                                    val pixel = pixels[i]
-                                    val offset = i * 4
-                                    rgba[offset] = (pixel shr 16).toByte()
-                                    rgba[offset + 1] = (pixel shr 8).toByte()
-                                    rgba[offset + 2] = pixel.toByte()
-                                    rgba[offset + 3] = (pixel ushr 24).toByte()
-                                }
-                                mapOf("rgba" to rgba, "width" to bitmap.width, "height" to bitmap.height)
-                            } finally {
-                                bitmap.recycle()
-                            }
-                            runOnUiThread { result.success(payload) }
-                        }
-                    } catch (e: Exception) {
-                        stripDecoders.remove(path)?.first?.recycle()
-                        runOnUiThread { result.error("STRIP_FAILED", e.message, null) }
-                    }
-                }
+                handleStripFileCall(call, result)
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tsumiru/display_cutout")
             .setMethodCallHandler { call, result ->
@@ -275,24 +162,66 @@ class MainActivity: FlutterAndroidVolumeKeydownActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tsumiru/storage")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "listVolumes" -> {
+                        backgroundExecutor.execute {
+                            val volumes = listStorageVolumes()
+                            runOnUiThread { result.success(volumes) }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // Copy a reader page image to the system clipboard (Komikku parity —
         // ClipData.newUri on a FileProvider content:// URI, no re-encode).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tsumiru/clipboard")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "copyImage" -> {
-                        try {
-                            val path = call.argument<String>("path")!!
-                            val uri = FileProvider.getUriForFile(
-                                this, "$packageName.fileprovider", File(path)
-                            )
-                            val clip = ClipData.newUri(contentResolver, "image", uri)
-                            val cm = getSystemService(Context.CLIPBOARD_SERVICE)
-                                as ClipboardManager
-                            cm.setPrimaryClip(clip)
-                            result.success(true)
-                        } catch (e: Exception) {
-                            result.error("COPY_FAILED", e.message, null)
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("COPY_FAILED", "Path is required", null)
+                            return@setMethodCallHandler
+                        }
+                        backgroundExecutor.execute {
+                            try {
+                                val source = File(path)
+                                val canonical = source.canonicalPath
+                                val underInternal =
+                                    canonical.startsWith("${filesDir.canonicalPath}${File.separator}") ||
+                                        canonical.startsWith("${cacheDir.canonicalPath}${File.separator}")
+                                val target = if (underInternal) {
+                                    source
+                                } else {
+                                    val shareDir = File(cacheDir, "clipboard_share")
+                                    if (shareDir.exists()) {
+                                        shareDir.listFiles()?.forEach { it.delete() }
+                                    } else {
+                                        shareDir.mkdirs()
+                                    }
+                                    val staged = File(shareDir, source.name)
+                                    source.copyTo(staged, overwrite = true)
+                                    staged
+                                }
+                                val uri = FileProvider.getUriForFile(
+                                    this, "$packageName.fileprovider", target
+                                )
+                                runOnUiThread {
+                                    try {
+                                        val clip = ClipData.newUri(contentResolver, "image", uri)
+                                        val cm = getSystemService(Context.CLIPBOARD_SERVICE)
+                                            as ClipboardManager
+                                        cm.setPrimaryClip(clip)
+                                        result.success(true)
+                                    } catch (e: Exception) {
+                                        result.error("COPY_FAILED", e.message, null)
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("COPY_FAILED", e.message, null) }
+                            }
                         }
                     }
                     else -> result.notImplemented()
@@ -300,20 +229,164 @@ class MainActivity: FlutterAndroidVolumeKeydownActivity() {
             }
     }
 
-    override fun onDestroy() {
-        stripExecutor.execute {
-            stripDecoders.values.forEach { it.first.recycle() }
-            stripDecoders.clear()
+    private fun handleStripFileCall(
+        call: io.flutter.plugin.common.MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val decoder = pageStripDecoder
+        if (decoder == null) {
+            result.error(STRIP_ERROR_IO, "Decoder is gone", null)
+            return
         }
-        stripExecutor.shutdown()
+        when (call.method) {
+            "probe" -> {
+                val path = call.argument<String>("path")
+                if (path == null) {
+                    result.error("INVALID_ARGS", "Path is required", null)
+                    return
+                }
+                decoder.probe(path) { probe ->
+                    probe.fold(
+                        { result.success(it) },
+                        { result.error((it as? PageStripError)?.code ?: "DECODE_FAILED", it.message, null) },
+                    )
+                }
+            }
+            "decodeStripFile" -> {
+                val path = call.argument<String>("path")
+                val outPath = call.argument<String>("outPath")
+                val top = call.argument<Int>("top")
+                val height = call.argument<Int>("height")
+                if (path == null || outPath == null || top == null || height == null) {
+                    result.error("INVALID_ARGS", "path, outPath, top and height are required", null)
+                    return
+                }
+                decoder.decodeStripFile(path, outPath, top, height) { strip ->
+                    strip.fold(
+                        { result.success(it) },
+                        { result.error((it as? PageStripError)?.code ?: "DECODE_FAILED", it.message, null) },
+                    )
+                }
+            }
+            "clearMemoryCache" -> {
+                decoder.clearMemoryCache { result.success(null) }
+            }
+            "isLowRam" -> result.success(decoder.isLowRam())
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        pageStripDecoder?.onTrimMemory(level)
+    }
+
+    override fun onDestroy() {
+        pageStripDecoder?.destroy()
+        pageStripDecoder = null
         super.onDestroy()
     }
 
-    private fun flattenOnWhite(bitmap: Bitmap): Bitmap {
-        val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(flat)
-        canvas.drawColor(Color.WHITE)
-        canvas.drawBitmap(bitmap, 0f, 0f, null)
-        return flat
+    private fun listStorageVolumes(): List<Map<String, Any>> {
+        val volumes = mutableListOf<Map<String, Any>>()
+        val internalOffline = File(filesDir, "offline")
+        val internalStats = try {
+            StatFs(filesDir.path)
+        } catch (_: Throwable) {
+            null
+        }
+        volumes.add(
+            mapOf(
+                "id" to "internal",
+                "isExternal" to false,
+                "label" to "Internal storage",
+                "path" to internalOffline.absolutePath,
+                "freeBytes" to (internalStats?.availableBytes ?: 0L),
+                "totalBytes" to (internalStats?.totalBytes ?: 0L),
+            )
+        )
+        val storageManager =
+            getSystemService(Context.STORAGE_SERVICE) as? StorageManager ?: return volumes
+        val externalDirs = ContextCompat.getExternalFilesDirs(this, null)
+        for (i in 1 until externalDirs.size) {
+            val dir = externalDirs[i] ?: continue
+            if (Environment.getExternalStorageState(dir) != Environment.MEDIA_MOUNTED) {
+                continue
+            }
+            val volume = try {
+                storageManager.getStorageVolume(dir)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            if (!volume.isRemovable || volume.isPrimary || volume.isEmulated) {
+                continue
+            }
+            if (!isWritableStorageDir(dir)) continue
+            val stats = try {
+                StatFs(dir.path)
+            } catch (_: Throwable) {
+                null
+            }
+            volumes.add(
+                mapOf(
+                    "id" to (volume.uuid ?: dir.absolutePath),
+                    "isExternal" to true,
+                    "label" to volume.getDescription(this),
+                    "path" to File(dir, "offline").absolutePath,
+                    "freeBytes" to (stats?.availableBytes ?: 0L),
+                    "totalBytes" to (stats?.totalBytes ?: 0L),
+                )
+            )
+        }
+        return volumes
+    }
+
+    private fun isWritableStorageDir(dir: File): Boolean {
+        return try {
+            if (!dir.exists() && !dir.mkdirs()) return false
+            val probe = File(dir, ".tsumiru-write-probe")
+            probe.writeText("ok")
+            probe.delete()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun transcodeAvif(src: File, dst: File, maxPixels: Int): Boolean {
+        val temp = try {
+            File.createTempFile("transcode", ".tmp", dst.absoluteFile.parentFile)
+        } catch (e: Throwable) {
+            return false
+        }
+        var decoded: Bitmap? = null
+        return try {
+            val bitmap = src.inputStream().use { input ->
+                ImageDecoder.open(input).use { decoder ->
+                    val pixels = decoder.width.toLong() * decoder.height
+                    val longestSide = maxOf(decoder.width, decoder.height)
+                    var sampleSize = 1
+                    while (pixels > maxPixels.toLong() * sampleSize * sampleSize ||
+                        longestSide > JPEG_MAX_SIDE * sampleSize
+                    ) {
+                        sampleSize *= 2
+                    }
+                    decoder.decodeToBitmap(Rect(0, 0, decoder.width, decoder.height), sampleSize)
+                }
+            }
+            decoded = bitmap
+
+            // JPEG has no alpha, so transparent pixels would turn black
+            Canvas(bitmap).drawColor(Color.WHITE, PorterDuff.Mode.DST_OVER)
+            val compressed = FileOutputStream(temp).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+            }
+            compressed && temp.length() > 0L && temp.renameTo(dst)
+        } catch (e: Throwable) {
+            false
+        } finally {
+            decoded?.recycle()
+            temp.delete()
+        }
     }
 }

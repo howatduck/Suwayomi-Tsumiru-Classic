@@ -52,6 +52,7 @@ import 'controller/library_manga_list.dart';
 import 'widgets/category_tab_strip.dart';
 import 'widgets/desktop_library_toolbar.dart';
 import 'widgets/library_cover_size_slider.dart';
+import 'widgets/library_manga_cover_menu.dart';
 import 'widgets/library_manga_grid_view.dart';
 import 'widgets/library_manga_organizer.dart';
 import 'widgets/library_random_entry.dart';
@@ -392,6 +393,10 @@ Widget _emptyLibraryTopBarSlot(WidgetRef ref, {required Widget child}) {
               trailing: trailing,
             ),
             minWidth: libraryTopBarSlotMinWidth(trailing.length),
+            preferredWidth: libraryTopBarSlotPreferredWidth(
+              context,
+              trailing.length,
+            ),
             child: child,
           ),
         ),
@@ -618,6 +623,10 @@ class _DefaultLibraryToggledSearch extends HookConsumerWidget {
                       trailing: trailing,
                     ),
                     minWidth: libraryTopBarSlotMinWidth(trailing.length),
+                    preferredWidth: libraryTopBarSlotPreferredWidth(
+                      bodyContext,
+                      trailing.length,
+                    ),
                     child: _libraryBody(
                     ref,
                     header: topBar
@@ -816,6 +825,10 @@ class _DefaultLibraryStickySearch extends HookConsumerWidget {
                     trailing: trailing,
                   ),
                   minWidth: libraryTopBarSlotMinWidth(trailing.length),
+                  preferredWidth: libraryTopBarSlotPreferredWidth(
+                    bodyContext,
+                    trailing.length,
+                  ),
                   child: NestedScrollView(
                     controller: scrollController,
                     physics: einkMode
@@ -1158,6 +1171,10 @@ class _GroupedLibraryToggledSearch extends HookConsumerWidget {
                     trailing: trailing,
                   ),
                   minWidth: libraryTopBarSlotMinWidth(trailing.length),
+                  preferredWidth: libraryTopBarSlotPreferredWidth(
+                    bodyContext,
+                    trailing.length,
+                  ),
                   child: _libraryBody(
                     ref,
                     grouped: true,
@@ -1325,6 +1342,10 @@ class _GroupedLibraryStickySearch extends HookConsumerWidget {
                     trailing: trailing,
                   ),
                   minWidth: libraryTopBarSlotMinWidth(trailing.length),
+                  preferredWidth: libraryTopBarSlotPreferredWidth(
+                    bodyContext,
+                    trailing.length,
+                  ),
                   child: NestedScrollView(
                     controller: scrollController,
                     physics: einkMode
@@ -1611,6 +1632,14 @@ class _GroupedMangaList extends ConsumerWidget {
             pageBuilder: (_, pageItems, _) => LibraryMangaGridView(
               items: pageItems,
               onOpen: (manga) => MangaRoute(mangaId: manga.id).push(context),
+              onSecondaryTapAt: (manga, point) => showLibraryMangaCoverMenu(
+                context: context,
+                ref: ref,
+                point: point,
+                manga: manga,
+                onOpen: () => MangaRoute(mangaId: manga.id).push(context),
+                refresh: () => ref.invalidate(libraryMangaListProvider),
+              ),
             ),
           );
         }
@@ -1632,6 +1661,14 @@ class _GroupedMangaList extends ConsumerWidget {
           child: LibraryMangaGridView(
             items: items,
             onOpen: (manga) => MangaRoute(mangaId: manga.id).push(context),
+            onSecondaryTapAt: (manga, point) => showLibraryMangaCoverMenu(
+              context: context,
+              ref: ref,
+              point: point,
+              manga: manga,
+              onOpen: () => MangaRoute(mangaId: manga.id).push(context),
+              refresh: () => ref.invalidate(libraryMangaListProvider),
+            ),
           ),
         );
       },

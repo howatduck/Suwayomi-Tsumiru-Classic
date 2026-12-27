@@ -10,13 +10,11 @@
 
 import 'dart:async';
 
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:graphql/client.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tsumiru/src/constants/app_sizes.dart';
 import 'package:tsumiru/src/constants/db_keys.dart';
 import 'package:tsumiru/src/constants/enum.dart';
 import 'package:tsumiru/src/features/account/domain/account_binding.dart';
@@ -31,17 +29,15 @@ import 'package:tsumiru/src/features/manga_book/domain/chapter/chapter_model.dar
 import 'package:tsumiru/src/features/manga_book/domain/chapter/graphql/__generated__/fragment.graphql.dart';
 import 'package:tsumiru/src/features/manga_book/domain/manga/graphql/__generated__/fragment.graphql.dart';
 import 'package:tsumiru/src/features/manga_book/domain/manga/manga_model.dart';
-import 'package:tsumiru/src/features/migration/controller/migration_controller.dart';
 import 'package:tsumiru/src/features/migration/data/migration_repository.dart';
 import 'package:tsumiru/src/features/migration/domain/migration_models.dart';
 import 'package:tsumiru/src/features/migration/presentation/screens/migration_bulk_run_screen.dart';
-import 'package:tsumiru/src/features/migration/presentation/screens/migration_global_search_screen.dart';
+import 'package:tsumiru/src/features/migration/presentation/screens/migration_single_search_body.dart';
 import 'package:tsumiru/src/features/offline/data/background/catchup_work_spec.dart';
 import 'package:tsumiru/src/features/offline/data/offline_server_identity_repository.dart';
 import 'package:tsumiru/src/global_providers/global_providers.dart';
 import 'package:tsumiru/src/graphql/__generated__/schema.graphql.dart';
 import 'package:tsumiru/src/l10n/generated/app_localizations.dart';
-import 'package:tsumiru/src/widgets/server_image.dart';
 
 import '../manga_book/reader/reader_test_fixtures.dart';
 
@@ -90,21 +86,6 @@ class _HangingSource extends Fake implements SourceRepository {
   }
 }
 
-class _HangingMigration extends Fake implements MigrationRepository {
-  final pending = Completer<List<MangaDto>?>();
-  int calls = 0;
-
-  @override
-  Future<List<MangaDto>?> searchMangaInSource(
-    String sourceId,
-    String query, [
-    BuildContext? context,
-  ]) {
-    calls++;
-    return pending.future;
-  }
-}
-
 class _MismatchedChapters extends MangaBookRepository {
   _MismatchedChapters(super.client);
   @override
@@ -137,22 +118,6 @@ class _MismatchedChapters extends MangaBookRepository {
       ];
     }
     return [testChapter()];
-  }
-}
-
-class _FailingCopyMigration extends _MatchingMigration {
-  @override
-  Future<MigrationCopyResult> copyMangaData(
-    int fromMangaId,
-    int toMangaId,
-    MigrationOption options, [
-    BuildContext? context,
-  ]) async {
-    return const MigrationCopyResult(
-      success: false,
-      sourceInLibrary: true,
-      warnings: ['simulated copy failure'],
-    );
   }
 }
 
@@ -259,97 +224,9 @@ Widget _app(ProviderContainer container, Widget screen) =>
       ),
     );
 
-const _runScreen = MigrationBulkRunScreen(
-  data: MigrationBulkRunData(
-    mangaIds: [1],
-    targetSourceIds: ['target'],
-    options: MigrationOption(),
-  ),
-);
-
 void main() {
-  testWidgets('desktop migration covers keep the normal search card width', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1400, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final migration = _HangingMigration();
-    final container = await _runContainer(migration: migration);
-    addTearDown(container.dispose);
-    await tester.pumpWidget(_app(container, _runScreen));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byType(ServerImage), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(ServerImage)).width,
-      lessThanOrEqualTo(kShortSearchCoverWidth),
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
 
-  testWidgets('hanging migration searches time out into actionable failures', (
-    tester,
-  ) async {
-    final source = _HangingSource();
-    final migration = _HangingMigration();
-    final container = await _runContainer(source: source, migration: migration);
-    addTearDown(container.dispose);
-    await tester.pumpWidget(
-      _app(container, MigrationGlobalSearchScreen(sourceManga: testManga())),
-    );
-    await tester.pump();
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(MigrationGlobalSearchScreen)),
-    )!;
-    expect(source.calls, 1);
-    expect(find.text(l10n.retry), findsNothing);
-    await tester.pump(const Duration(milliseconds: 999));
-    expect(find.text(l10n.retry), findsNothing);
-    await tester.pump(const Duration(milliseconds: 1));
-    await tester.pump();
-    expect(
-      find.text(l10n.couldntReachSource(_source.displayName)),
-      findsOneWidget,
-    );
-    expect(find.text(l10n.retry), findsOneWidget);
-    expect(
-      container
-          .read(
-            migrationSourceQuickSearchMangaListProvider(
-              _source.id,
-              query: testManga().title,
-            ),
-          )
-          .hasError,
-      isTrue,
-    );
-    await tester.tap(find.text(l10n.retry));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(source.calls, 2);
-    source.pending.complete(null);
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.noResultFound), findsOneWidget);
-
-    await tester.pumpWidget(_app(container, _runScreen));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(migration.calls, 1);
-    expect(find.text(l10n.migrationListNoMatch), findsNothing);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-    expect(find.text(l10n.migrationListNoMatch), findsOneWidget);
-    await tester.tap(find.byIcon(FluentIcons.more_vertical_24_regular));
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.migrationSearchManually), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('non-login migration waits for server identity and retries', (
+  testWidgets('migration waits for the server identity before reading chapters, then retries', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(600, 1600));
@@ -435,82 +312,6 @@ void main() {
     expect(find.text(l10n.migrationListNoMatch), findsOneWidget);
   });
 
-  testWidgets('migration results name the matched source once its list loads', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1400, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final sources = Completer<List<SourceDto>?>();
-    final container = await _runContainer(
-      migration: _MatchingMigration(),
-      sourceList: sources,
-    );
-    addTearDown(container.dispose);
-    await tester.pumpWidget(_app(container, _runScreen));
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('target'), findsNothing);
-    sources.complete([_source]);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pump(const Duration(seconds: 2));
-    expect(tester.takeException(), isNull);
-    expect(find.text('Hanging source'), findsOneWidget);
-    expect(find.text('target'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('a failed entry shows its message and a Retry action', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(400, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final container = await _runContainer(migration: _FailingCopyMigration());
-    addTearDown(container.dispose);
-    var finished = false;
-    await tester.pumpWidget(
-      _app(
-        container,
-        MigrationBulkRunBody(
-          data: const MigrationBulkRunData(
-            mangaIds: [1],
-            targetSourceIds: ['target'],
-            options: MigrationOption(),
-          ),
-          onFinished: () => finished = true,
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(MigrationBulkRunBody)),
-    )!;
-    expect(find.text('simulated copy failure'), findsNothing);
-    await tester.tap(find.byTooltip(l10n.migrationActionCopy));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text(l10n.migrationActionCopy),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(finished, isTrue);
-    expect(find.text('simulated copy failure'), findsNothing);
-    expect(find.text(l10n.migrationFailureCopyFailed), findsOneWidget);
-    expect(find.text(l10n.migrationFailedCount(1)), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.byIcon(FluentIcons.more_vertical_24_regular));
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.retry), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
   testWidgets('a target with no matching read chapters blocks Migrate', (
     tester,
   ) async {
@@ -523,6 +324,7 @@ void main() {
       chapters: _MismatchedChapters.new,
     );
     addTearDown(container.dispose);
+    int? previewedId;
     await tester.pumpWidget(
       _app(
         container,
@@ -533,6 +335,7 @@ void main() {
             options: MigrationOption(),
           ),
           onBack: () {},
+          onPreviewManga: (target) => previewedId = target.mangaId,
           windowed: true,
         ),
       ),
@@ -543,6 +346,10 @@ void main() {
     final l10n = AppLocalizations.of(
       tester.element(find.byType(MigrationBulkRunBody)),
     )!;
+    expect(
+      find.text('Hanging source · ${l10n.migrationLatestChapter('3')}'),
+      findsOneWidget,
+    );
     expect(
       find.text(l10n.migrationBlockedUnmatched(1, 'Hanging source')),
       findsOneWidget,
@@ -559,7 +366,95 @@ void main() {
           .onPressed,
       isNotNull,
     );
+    await tester.tap(find.widgetWithText(TextButton, l10n.migrationViewDetails));
+    await tester.pump();
+    expect(previewedId, 2);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('single-series desktop Step 2 inspects candidate chapters and blocks unmatched migrate', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1400, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final targetManga = testManga().copyWith(
+      id: 2,
+      title: 'Target Series',
+      sourceId: _source.id,
+    );
+    final source = _StaticSearchSource(
+      MangaPage(mangas: [targetManga], hasNextPage: false),
+    );
+    final container = await _runContainer(
+      source: source,
+      migration: _MatchingMigration(),
+      chapters: _MismatchedChapters.new,
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      _app(
+        container,
+        Scaffold(
+          body: MigrationSingleSearchBody(
+            data: const MigrationBulkRunData(
+              mangaIds: [1],
+              targetSourceIds: ['target'],
+              options: MigrationOption(),
+            ),
+            sourceManga: testManga(),
+            onBack: () {},
+            onFinished: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(MigrationSingleSearchBody)),
+    )!;
+    expect(find.text('Target Series'), findsWidgets);
+    expect(find.text(l10n.migrationLatestChapter('3')), findsOneWidget);
+    expect(
+      find.text(l10n.migrationBlockedUnmatched(1, 'Hanging source')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, l10n.migrationActionMigrate),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, l10n.migrationActionCopy),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+}
+
+class _StaticSearchSource extends _HangingSource {
+  _StaticSearchSource(this.page);
+  final MangaPage page;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName == #fetchSourceManga) {
+      calls++;
+      return Future.value(page);
+    }
+    return super.noSuchMethod(invocation);
+  }
 }
