@@ -144,6 +144,10 @@ dropped.
   library references `Bitmap.Config.RGBA_F16` (API 26) on its HDR
   gainmap path, which the app never requests (it decodes to ARGB_8888);
   HDR gainmap images may fail to decode on Android 6.0.
+  The R8-obfuscated `LocalizationPlugin` class was renamed again
+  (`s10` -> `u10`, same Flutter 3.50.2; app-code changes shifted the
+  mapping), so the smali patch was re-derived by name mapping and
+  verified to reproduce the new original byte for byte.
 - v1.7.0 + Classic patches (see Releases, tag `v1.7.0`):
   same patch stack as below, re-applied onto upstream v1.7.0
   (Flutter 3.50.2, compileSdk 37). Built by GitHub Actions
