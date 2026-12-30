@@ -128,6 +128,13 @@ dropped.
 
 ## Status
 
+- v1.8.1 + Classic patches (see Releases, tag `v1.8.1`):
+  same patch stack as below, re-applied onto upstream v1.8.1
+  (Flutter 3.50.4, compileSdk 37). Built by GitHub Actions
+  (classic-build.yml); the post-patch guards verify that the
+  `LocalizationPlugin` smali target still matches the committed
+  reference byte for byte and that the engine still references
+  exactly the four known `LIBC_N` symbols.
 - v1.8.0 + Classic patches (see Releases, tag `v1.8.0`):
   same patch stack as below, re-applied onto upstream v1.8.0
   (Flutter 3.50.2, compileSdk 37). Built by GitHub Actions
