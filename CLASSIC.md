@@ -135,6 +135,9 @@ dropped.
   `LocalizationPlugin` smali target still matches the committed
   reference byte for byte and that the engine still references
   exactly the four known `LIBC_N` symbols.
+  Flutter 3.50.4 kept the `LocalizationPlugin` class name (`u10`);
+  only the `r8-map-id` changed, so the committed smali reference and
+  patch were refreshed for the new map id.
 - v1.8.0 + Classic patches (see Releases, tag `v1.8.0`):
   same patch stack as below, re-applied onto upstream v1.8.0
   (Flutter 3.50.2, compileSdk 37). Built by GitHub Actions
