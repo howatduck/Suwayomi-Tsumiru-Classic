@@ -3108,6 +3108,9 @@
   "@settingsGroupSuwayomi": {
     "description": "Group header for Suwayomi server settings"
   },
+  "setAsDefault": "Set as default",
+  "setAsDefaultMessage": "Use this series' filter and sort for every series you haven't changed?",
+  "clearSeriesFilterMessage": "Clear this series' filter and sort and use the default?",
   "settings": "Settings",
   "skipThisVersion": "Don't remind me about this version",
   "skipUpdatingEntries": "Skip updating entries",
@@ -4945,6 +4948,7 @@
   "localServerPortReset": "Use default",
   "localServerLanAccess": "Allow local network access",
   "localServerLanAccessSubtitle": "Let phones and other devices on your network connect while Tsumiru is open. Anyone on your network can access the library without a password.",
+  "localServerLanAccessSignInSubtitle": "Let phones and other devices on your network connect while Tsumiru is open. They sign in with your server account.",
   "localServerLanAddress": "Network address",
   "localServerLanUnavailable": "No local network IP found",
   "localServerChannel": "Server channel",

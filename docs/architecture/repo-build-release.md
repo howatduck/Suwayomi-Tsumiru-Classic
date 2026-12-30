@@ -28,7 +28,7 @@ A release is **maintainer-initiated as a draft, then auto-published once every p
 1. `gh release create vX.Y.Z --target <sha> --notes-file notes.md --draft` — create the draft with its notes.
 2. `git tag vX.Y.Z <sha> && git push origin vX.Y.Z` — the tag push fires two workflows in parallel.
 
-**`release-fork.yml`** (primary release builder) — Flutter read from `.fvmrc` (currently 3.44.6). A **6-job** build matrix (`fail-fast: false`):
+**`release-fork.yml`** (primary release builder) — Flutter read from `.fvmrc`. A **6-job** build matrix (`fail-fast: false`):
 
 | Job | Runner | Output |
 |---|---|---|
@@ -60,6 +60,8 @@ override after the pinned Flutter version includes the fix and repeated window
 resizing passes on macOS. Other platforms retain their renderer defaults.
 
 ## CI quality gates
+
+**`fdroid-check.yml`** builds the reproducible F-Droid APKs on `ubuntu-latest` (`tool/build_fdroid_apks.sh`), signs them with a throwaway key via `.github/scripts/sign-fdroid-apks.sh`, and rebuilds and verifies them inside `debian:trixie-slim` with `fdroidserver` (`fdroid lint -f`, `fdroid build`, `fdroid scanner`, and `common.verify_apks`). On tagged releases, `release-fork.yml`'s `build-fdroid` job signs the three F-Droid APKs with `NEW_KEYSTORE_*` and uploads them to a draft release on `tsumiru-app/fdroid-releases` (`FDROID_RELEASE_TOKEN`), which `publish` flips live alongside the main release so Obtainium users on `Suwayomi/Suwayomi-Tsumiru` never see duplicate APKs. `android/app/build.gradle` omits the Play dependency metadata block from APKs (`dependenciesInfo { includeInApk = false }`) and applies `signingConfigs.release` only when `android/key.properties` is present so F-Droid can produce unsigned APKs for byte-for-byte comparison.
 
 **`flathub-check.yml`** regenerates the Flathub manifest for the tested commit, builds offline in the Freedesktop 26.08 sandbox, lints the manifest and repository, and uploads `flathub-manifest` on relevant PRs, release tags and manual runs.
 

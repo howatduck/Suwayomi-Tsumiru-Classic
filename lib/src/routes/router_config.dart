@@ -212,6 +212,7 @@ GoRouter routerConfig(Ref ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const HostedLoginScreen(),
       ),
+      GoRoute(path: '/', redirect: (_, _) => configuredStartLocation()),
     ],
     refreshListenable: hostedLoginRefresh,
     debugLogDiagnostics: true,
@@ -248,9 +249,12 @@ GoRouter routerConfig(Ref ref) {
         return configuredStartLocation();
       }
       // Redirect /more only when the desktop sidebar shows its Settings foot.
+      // Unsubscribed read: a Router subscribed to MediaQuery re-parses its stack on resize.
+      final size = context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size;
       if (state.matchedLocation == const MoreRoute().location &&
-          context.usesDesktopShell &&
-          context.windowSizeClass >= WindowSizeClass.expanded) {
+          size != null &&
+          usesDesktopShellFor(size) &&
+          windowSizeClassForWidth(size.width) >= WindowSizeClass.expanded) {
         return configuredStartLocation();
       }
       return null;
